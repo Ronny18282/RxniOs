@@ -40,13 +40,18 @@ jobs:
             edk2-ovmf \
             git
 
-      - name: Configure loop devices, mkinitcpio.conf, bootloaders and services
+      - name: Configure GRUB initrd, Lila theme and Windows-style graphical OOBE
         run: |
           modprobe loop 2>/dev/null || true
           for i in $(seq 0 7); do
             [ -e "/dev/loop$i" ] || mknod -m 0660 "/dev/loop$i" b 7 "$i" || true
           done
 
+          # 1. Garantizar PyQt6 y polkit para el asistente gráfico e instalador con permisos
+          grep -qxF 'python-pyqt6' archiso/packages.x86_64 || echo 'python-pyqt6' >> archiso/packages.x86_64
+          grep -qxF 'polkit' archiso/packages.x86_64 || echo 'polkit' >> archiso/packages.x86_64
+
+          # 2. Hooks de archiso para evitar Switch Root
           mkdir -p archiso/airootfs/etc
           printf '%s\n' \
             'MODULES=()' \
@@ -55,12 +60,438 @@ jobs:
             'HOOKS=(base udev microcode modconf kms memdisk archiso archiso_loop_mnt archiso_pxe_common archiso_pxe_nbd archiso_pxe_http archiso_pxe_nfs block filesystems keyboard)' \
             > archiso/airootfs/etc/mkinitcpio.conf
 
-          sed -i -E 's|[^[:space:]]*(intel|amd)-ucode\.img[[:space:]]*||g' \
-            archiso/grub/*.cfg \
-            archiso/efiboot/loader/entries/*.conf \
-            archiso/syslinux/*.cfg 2>/dev/null || true
-          sed -i '/^[[:space:]]*initrd[[:space:]]*$/d' \
-            archiso/efiboot/loader/entries/*.conf 2>/dev/null || true
+          # 3. Forzar exactamente: initrd /arch/boot/x86_64/initramfs-linux.img
+          find archiso -type f \( -name "*.cfg" -o -name "*.conf" \) -exec \
+            sed -i -E 's|[^[:space:]]*(intel|amd)-ucode\.img[[:space:]]*||g' {} +
+          find archiso -type f -name "*.conf" -exec \
+            sed -i '/^[[:space:]]*initrd[[:space:]]*$/d' {} +
+
+          # 4. Eliminar pantalla de terminal systemd-firstboot y desactivar Liquid Glass/Dock por ahora
+          mkdir -p archiso/airootfs/etc/systemd/system
+          ln -sf /dev/null archiso/airootfs/etc/systemd/system/systemd-firstboot.service
+          rm -f archiso/airootfs/etc/xdg/autostart/*dynamic* \
+                archiso/airootfs/etc/xdg/autostart/*dock* \
+                archiso/airootfs/etc/xdg/autostart/*glass* 2>/dev/null || true
+
+          # 5. Tema principal Lila (#9D7BFF) para todo el sistema KDE Plasma
+          mkdir -p archiso/airootfs/etc/skel/.config/autostart
+          cat << 'EOF' > archiso/airootfs/etc/skel/.config/kdeglobals
+          [General]
+          AccentColor=157,123,255
+          LastUsedCustomAccentColor=157,123,255
+          ColorScheme=BreezeDark
+          Name=RxniOS Lila
+
+          [Colors:Selection]
+          BackgroundNormal=157,123,255
+          BackgroundAlternate=124,77,255
+          ForegroundNormal=255,255,255
+          DecorationFocus=157,123,255
+          DecorationHover=179,136,255
+
+          [Colors:Button]
+          DecorationFocus=157,123,255
+          DecorationHover=179,136,255
+
+          [WM]
+          activeBackground=26,22,38
+          activeForeground=243,240,255
+          inactiveBackground=20,17,30
+          inactiveForeground=166,158,191
+          EOF
+
+          # 6. Nuevo Asistente de Primera Configuración (OOBE estilo tarjeta con tema Lila)
+          mkdir -p archiso/airootfs/usr/local/bin
+          cat << 'EOF' > archiso/airootfs/usr/local/bin/rxnios-oobe
+          #!/usr/bin/env python3
+          import os
+          import sys
+          import subprocess
+          from PyQt6.QtCore import Qt, QRectF
+          from PyQt6.QtGui import QColor, QPainter, QLinearGradient, QPen, QFont
+          from PyQt6.QtWidgets import (
+              QApplication, QWidget, QHBoxLayout, QVBoxLayout, QLabel,
+              QListWidget, QListWidgetItem, QPushButton, QLineEdit,
+              QStackedWidget, QFrame, QMessageBox
+          )
+
+          DONE_FLAG = os.path.expanduser("~/.config/rxnios-oobe-done")
+
+          class LilacArtWidget(QWidget):
+              def __init__(self, mode="globe"):
+                  super().__init__()
+                  self.mode = mode
+                  self.setFixedSize(160, 160)
+
+              def set_mode(self, mode):
+                  self.mode = mode
+                  self.update()
+
+              def paintEvent(self, event):
+                  p = QPainter(self)
+                  p.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+                  grad = QLinearGradient(20, 20, 140, 140)
+                  grad.setColorAt(0.0, QColor("#C4B5FD"))
+                  grad.setColorAt(0.5, QColor("#9D7BFF"))
+                  grad.setColorAt(1.0, QColor("#6D28D9"))
+
+                  p.setPen(Qt.PenStyle.NoPen)
+                  p.setBrush(grad)
+                  p.drawEllipse(QRectF(24, 24, 112, 112))
+
+                  pen = QPen(QColor(255, 255, 255, 190), 2.2)
+                  p.setPen(pen)
+                  p.setBrush(Qt.BrushStyle.NoBrush)
+                  p.drawEllipse(QRectF(46, 24, 68, 112))
+                  p.drawLine(26, 80, 134, 80)
+                  p.drawArc(QRectF(32, 46, 96, 36), 0, 180 * 16)
+                  p.drawArc(QRectF(32, 78, 96, 36), 180 * 16, 180 * 16)
+
+                  p.setPen(QPen(QColor("#DDD6FE"), 3))
+                  p.drawEllipse(QRectF(12, 12, 136, 136))
+
+          class RxniOOBE(QWidget):
+              def __init__(self):
+                  super().__init__()
+                  self.setWindowTitle("Configuración inicial de RxniOS")
+                  self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
+                  self.showFullScreen()
+
+                  self.setStyleSheet("""
+                      QWidget#RootBg {
+                          background-color: #13101E;
+                      }
+                      QFrame#MainCard {
+                          background-color: #1D182E;
+                          border: 1px solid #382E59;
+                          border-radius: 22px;
+                      }
+                      QLabel#StepBadge {
+                          color: #C4B5FD;
+                          background-color: #2B2247;
+                          border-radius: 10px;
+                          padding: 5px 12px;
+                          font-size: 12px;
+                          font-weight: 600;
+                      }
+                      QLabel#LeftTitle {
+                          color: #F5F3FF;
+                          font-size: 24px;
+                          font-weight: 700;
+                      }
+                      QLabel#LeftSub {
+                          color: #B8AED8;
+                          font-size: 14px;
+                      }
+                      QLabel#RightHeader {
+                          color: #F5F3FF;
+                          font-size: 22px;
+                          font-weight: 700;
+                      }
+                      QListWidget {
+                          background-color: #161224;
+                          border: 1px solid #322852;
+                          border-radius: 14px;
+                          padding: 8px;
+                          color: #EDE9FE;
+                          font-size: 15px;
+                          outline: none;
+                      }
+                      QListWidget::item {
+                          padding: 13px 16px;
+                          border-radius: 10px;
+                          margin: 2px 0px;
+                      }
+                      QListWidget::item:hover {
+                          background-color: #27203F;
+                      }
+                      QListWidget::item:selected {
+                          background-color: #9D7BFF;
+                          color: #120E1F;
+                          font-weight: 700;
+                      }
+                      QLineEdit {
+                          background-color: #161224;
+                          border: 1px solid #382E59;
+                          border-radius: 12px;
+                          padding: 12px 14px;
+                          color: #F5F3FF;
+                          font-size: 14px;
+                      }
+                      QLineEdit:focus {
+                          border: 2px solid #9D7BFF;
+                      }
+                      QPushButton#PrimaryBtn {
+                          background-color: #9D7BFF;
+                          color: #120E1F;
+                          border: none;
+                          border-radius: 12px;
+                          padding: 12px 28px;
+                          font-size: 15px;
+                          font-weight: 700;
+                      }
+                      QPushButton#PrimaryBtn:hover {
+                          background-color: #B399FF;
+                      }
+                      QPushButton#SecondaryBtn {
+                          background-color: #2A2342;
+                          color: #E9D5FF;
+                          border: 1px solid #453870;
+                          border-radius: 12px;
+                          padding: 12px 20px;
+                          font-size: 14px;
+                          font-weight: 600;
+                      }
+                      QPushButton#SecondaryBtn:hover {
+                          background-color: #362D54;
+                      }
+                  """)
+
+                  self.setObjectName("RootBg")
+                  outer = QVBoxLayout(self)
+                  outer.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+                  card = QFrame()
+                  card.setObjectName("MainCard")
+                  card.setFixedSize(940, 560)
+                  outer.addWidget(card)
+
+                  card_layout = QHBoxLayout(card)
+                  card_layout.setContentsMargins(42, 40, 42, 40)
+                  card_layout.setSpacing(36)
+
+                  # Panel Izquierdo
+                  left_col = QVBoxLayout()
+                  left_col.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                  left_col.setSpacing(16)
+
+                  self.badge = QLabel("Paso 1 de 4 · Bienvenida")
+                  self.badge.setObjectName("StepBadge")
+                  self.badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+                  self.art = LilacArtWidget()
+
+                  self.left_title = QLabel("Bienvenido a RxniOS")
+                  self.left_title.setObjectName("LeftTitle")
+                  self.left_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                  self.left_title.setWordWrap(True)
+
+                  self.left_sub = QLabel("Prepara tu idioma, región y preferencias en unos segundos.")
+                  self.left_sub.setObjectName("LeftSub")
+                  self.left_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                  self.left_sub.setWordWrap(True)
+
+                  left_col.addStretch()
+                  left_col.addWidget(self.badge, alignment=Qt.AlignmentFlag.AlignCenter)
+                  left_col.addWidget(self.art, alignment=Qt.AlignmentFlag.AlignCenter)
+                  left_col.addWidget(self.left_title)
+                  left_col.addWidget(self.left_sub)
+                  left_col.addStretch()
+
+                  # Panel Derecho
+                  right_col = QVBoxLayout()
+                  right_col.setSpacing(18)
+
+                  self.right_header = QLabel("Selecciona tu idioma")
+                  self.right_header.setObjectName("RightHeader")
+                  right_col.addWidget(self.right_header)
+
+                  self.stack = QStackedWidget()
+                  right_col.addWidget(self.stack, 1)
+
+                  # Página 0: Idioma
+                  self.lang_list = QListWidget()
+                  langs = [
+                      ("Español (Latinoamérica)", "es_EC.UTF-8"),
+                      ("Español (España)", "es_ES.UTF-8"),
+                      ("English (United States)", "en_US.UTF-8"),
+                      ("Português (Brasil)", "pt_BR.UTF-8"),
+                      ("Français (France)", "fr_FR.UTF-8"),
+                  ]
+                  for label, code in langs:
+                      item = QListWidgetItem(label)
+                      item.setData(Qt.ItemDataRole.UserRole, code)
+                      self.lang_list.addItem(item)
+                  self.lang_list.setCurrentRow(0)
+                  self.stack.addWidget(self.lang_list)
+
+                  # Página 1: País o región
+                  self.region_list = QListWidget()
+                  regions = [
+                      ("Ecuador", "America/Guayaquil"),
+                      ("Colombia", "America/Bogota"),
+                      ("México", "America/Mexico_City"),
+                      ("Perú", "America/Lima"),
+                      ("Argentina", "America/Argentina/Buenos_Aires"),
+                      ("Chile", "America/Santiago"),
+                      ("España", "Europe/Madrid"),
+                      ("Estados Unidos", "America/New_York"),
+                  ]
+                  for label, tz in regions:
+                      item = QListWidgetItem(label)
+                      item.setData(Qt.ItemDataRole.UserRole, tz)
+                      self.region_list.addItem(item)
+                  self.region_list.setCurrentRow(0)
+                  self.stack.addWidget(self.region_list)
+
+                  # Página 2: Teclado
+                  self.kb_list = QListWidget()
+                  keyboards = [
+                      ("Español (Latinoamérica)", "latam"),
+                      ("Español (España)", "es"),
+                      ("Inglés (Estados Unidos)", "us"),
+                  ]
+                  for label, layout in keyboards:
+                      item = QListWidgetItem(label)
+                      item.setData(Qt.ItemDataRole.UserRole, layout)
+                      self.kb_list.addItem(item)
+                  self.kb_list.setCurrentRow(0)
+                  self.stack.addWidget(self.kb_list)
+
+                  # Página 3: Cuenta y modo de inicio
+                  account_page = QWidget()
+                  acc_layout = QVBoxLayout(account_page)
+                  acc_layout.setContentsMargins(0, 6, 0, 6)
+                  acc_layout.setSpacing(12)
+
+                  lbl_user = QLabel("Nombre de usuario")
+                  lbl_user.setStyleSheet("color: #DDD6FE; font-size: 13px; font-weight: 600;")
+                  self.input_user = QLineEdit("rxni")
+
+                  lbl_host = QLabel("Nombre del equipo")
+                  lbl_host.setStyleSheet("color: #DDD6FE; font-size: 13px; font-weight: 600;")
+                  self.input_host = QLineEdit("rxnios-pc")
+
+                  lbl_pass = QLabel("Contraseña (opcional en modo prueba)")
+                  lbl_pass.setStyleSheet("color: #DDD6FE; font-size: 13px; font-weight: 600;")
+                  self.input_pass = QLineEdit()
+                  self.input_pass.setEchoMode(QLineEdit.EchoMode.Password)
+                  self.input_pass.setPlaceholderText("Escribe una contraseña...")
+
+                  acc_layout.addWidget(lbl_user)
+                  acc_layout.addWidget(self.input_user)
+                  acc_layout.addWidget(lbl_host)
+                  acc_layout.addWidget(self.input_host)
+                  acc_layout.addWidget(lbl_pass)
+                  acc_layout.addWidget(self.input_pass)
+                  acc_layout.addStretch()
+                  self.stack.addWidget(account_page)
+
+                  # Barra inferior de botones
+                  btn_bar = QHBoxLayout()
+                  self.back_btn = QPushButton("Atrás")
+                  self.back_btn.setObjectName("SecondaryBtn")
+                  self.back_btn.setVisible(False)
+                  self.back_btn.clicked.connect(self.go_back)
+
+                  self.install_btn = QPushButton("Instalar en el disco")
+                  self.install_btn.setObjectName("SecondaryBtn")
+                  self.install_btn.setVisible(False)
+                  self.install_btn.clicked.connect(self.launch_installer)
+
+                  self.next_btn = QPushButton("Siguiente")
+                  self.next_btn.setObjectName("PrimaryBtn")
+                  self.next_btn.clicked.connect(self.go_next)
+
+                  btn_bar.addWidget(self.back_btn)
+                  btn_bar.addStretch()
+                  btn_bar.addWidget(self.install_btn)
+                  btn_bar.addWidget(self.next_btn)
+                  right_col.addLayout(btn_bar)
+
+                  card_layout.addLayout(left_col, 4)
+                  card_layout.addLayout(right_col, 6)
+
+              def update_step_ui(self):
+                  idx = self.stack.currentIndex()
+                  self.back_btn.setVisible(idx > 0)
+                  self.install_btn.setVisible(idx == 3)
+
+                  meta = [
+                      ("Paso 1 de 4 · Idioma", "Bienvenido a RxniOS", "Elige el idioma principal con el que deseas usar el sistema.", "¿Cuál es tu idioma preferido?", "Siguiente"),
+                      ("Paso 2 de 4 · Región", "Tu país o región", "Ajustaremos la zona horaria y el formato regional automáticamente.", "¿Es este el país o la región adecuados?", "Sí, continuar"),
+                      ("Paso 3 de 4 · Teclado", "Distribución de teclado", "Selecciona cómo están organizadas las teclas de tu equipo.", "¿Qué distribución de teclado usas?", "Siguiente"),
+                      ("Paso 4 de 4 · Listo", "Todo preparado", "Puedes entrar directamente al escritorio o instalar RxniOS en el disco.", "Configura tu equipo", "Entrar al escritorio"),
+                  ]
+                  badge, ltitle, lsub, rhead, ntext = meta[idx]
+                  self.badge.setText(badge)
+                  self.left_title.setText(ltitle)
+                  self.left_sub.setText(lsub)
+                  self.right_header.setText(rhead)
+                  self.next_btn.setText(ntext)
+
+              def go_back(self):
+                  idx = self.stack.currentIndex()
+                  if idx > 0:
+                      self.stack.setCurrentIndex(idx - 1)
+                      self.update_step_ui()
+
+              def apply_system_prefs(self):
+                  kb = self.kb_list.currentItem().data(Qt.ItemDataRole.UserRole)
+                  tz = self.region_list.currentItem().data(Qt.ItemDataRole.UserRole)
+                  subprocess.run(["setxkbmap", kb], check=False)
+                  subprocess.run(["sudo", "timedatectl", "set-timezone", tz], check=False)
+                  os.makedirs(os.path.dirname(DONE_FLAG), exist_ok=True)
+                  with open(DONE_FLAG, "w") as f:
+                      f.write("ok\n")
+
+              def go_next(self):
+                  idx = self.stack.currentIndex()
+                  if idx < 3:
+                      self.stack.setCurrentIndex(idx + 1)
+                      self.update_step_ui()
+                  else:
+                      self.apply_system_prefs()
+                      self.close()
+
+              def launch_installer(self):
+                  self.apply_system_prefs()
+                  self.close()
+                  subprocess.Popen(["sudo", "-E", "/usr/local/bin/rxnios-installer"])
+
+          if __name__ == "__main__":
+              if os.path.exists(DONE_FLAG) and "--force" not in sys.argv:
+                  sys.exit(0)
+              app = QApplication(sys.argv)
+              win = RxniOOBE()
+              sys.exit(app.exec())
+          EOF
+          chmod +x archiso/airootfs/usr/local/bin/rxnios-oobe
+
+          # 7. Autostart del OOBE y lanzador del instalador con permisos root (corrige Errno 13)
+          cat << 'EOF' > archiso/airootfs/etc/skel/.config/autostart/rxnios-oobe.desktop
+          [Desktop Entry]
+          Type=Application
+          Name=Configuración inicial de RxniOS
+          Exec=/usr/local/bin/rxnios-oobe
+          OnlyShowIn=KDE;
+          X-KDE-autostart-phase=1
+          EOF
+
+          mkdir -p archiso/airootfs/etc/skel/Desktop
+          cat << 'EOF' > archiso/airootfs/etc/skel/Desktop/Instalar-RxniOS.desktop
+          [Desktop Entry]
+          Type=Application
+          Name=Instalar RxniOS v1.0
+          Exec=sudo -E /usr/local/bin/rxnios-installer
+          Icon=system-software-install
+          Terminal=false
+          Categories=System;
+          EOF
+          chmod +x archiso/airootfs/etc/skel/Desktop/Instalar-RxniOS.desktop
+
+          # Copiar configuración y tema Lila a cualquier usuario ya existente en airootfs/home
+          for udir in archiso/airootfs/home/*; do
+            if [ -d "$udir" ]; then
+              mkdir -p "$udir/.config/autostart" "$udir/Desktop"
+              cp archiso/airootfs/etc/skel/.config/kdeglobals "$udir/.config/kdeglobals"
+              cp archiso/airootfs/etc/skel/.config/autostart/rxnios-oobe.desktop "$udir/.config/autostart/rxnios-oobe.desktop"
+              rm -f "$udir/Desktop/"*Instalar*.desktop 2>/dev/null || true
+              cp archiso/airootfs/etc/skel/Desktop/Instalar-RxniOS.desktop "$udir/Desktop/Instalar-RxniOS.desktop"
+              chmod +x "$udir/Desktop/Instalar-RxniOS.desktop"
+            fi
+          done
 
           chmod +x archiso/profiledef.sh
           chmod +x archiso/airootfs/usr/local/bin/* 2>/dev/null || true
@@ -108,13 +539,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0
-          name: RxniOS v1.0 (iOS 27 Liquid Glass Edition)
+          name: RxniOS v1.0 (Lila Edition)
           body: |
-            ## RxniOS v1.0 — ISO Directa Lista para Instalar
-            - **Base:** Arch Linux + KDE Plasma 6 Wayland (120Hz)
-            - **Interfaz:** iOS 27 Liquid Glass, Isla Dinámica y Dock flotante
-            - **Incluye:** Rxni Store, CLI `rxni`, Firefox, VS Code, Konsole, Dolphin, Discord, Spotify, VLC, GIMP, LibreOffice
-            - **Optimización:** Arranque en menos de 10s, zram, TLP, límite de carga al 80% y ahorro adaptativo de CPU/brillo.
+            ## RxniOS v1.0 — Edición Lila
+            - **Arranque:** Directo con `initrd /arch/boot/x86_64/initramfs-linux.img`
+            - **Primera configuración:** Asistente gráfico estilo tarjeta para idioma, región, teclado y usuario
+            - **Diseño:** Tema principal Lila (`#9D7BFF`) limpio sobre KDE Plasma 6 Wayland
           files: release_files/*
           draft: false
           prerelease: false
