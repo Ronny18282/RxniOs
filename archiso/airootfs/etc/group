@@ -1,0 +1,9 @@
+root:x:0:root
+wheel:x:10:liveuser
+audio:x:92:liveuser
+video:x:91:liveuser
+network:x:90:liveuser
+storage:x:95:liveuser
+power:x:98:liveuser
+users:x:100:liveuser
+liveuser:x:1000:

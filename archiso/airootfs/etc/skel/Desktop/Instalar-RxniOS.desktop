@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Instalar RxniOS v1.0
+Comment=Instalar RxniOS directamente en tu PC
+Exec=/usr/local/bin/rxnios-installer
+Icon=system-software-install
+Terminal=false
+Categories=System;

@@ -1,0 +1,11 @@
+NAME="RxniOS"
+PRETTY_NAME="RxniOS 1.0 (iOS 27 Liquid Glass Edition)"
+ID=rxnios
+ID_LIKE=arch
+BUILD_ID=1.0
+ANSI_COLOR="38;2;99;102;241"
+HOME_URL="https://github.com"
+DOCUMENTATION_URL="https://github.com"
+SUPPORT_URL="https://github.com"
+BUG_REPORT_URL="https://github.com"
+LOGO=rxnios-logo

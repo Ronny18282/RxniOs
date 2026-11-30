@@ -1,0 +1,7 @@
+[Unit]
+Description=RxniOS Automatic Background Package Sync
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/pacman -Sy --noconfirm

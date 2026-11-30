@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""RxniOS Liquid Glass Bottom Dock + Control Center"""
+import sys
+import os
+import subprocess
+from datetime import datetime
+from PyQt6.QtCore import Qt, QTimer, QPropertyAnimation, QSize, QEasingCurve
+from PyQt6.QtGui import QPainter, QColor, QLinearGradient, QPen, QIcon
+from PyQt6.QtWidgets import (
+    QApplication, QWidget, QHBoxLayout, QVBoxLayout, QPushButton,
+    QLabel, QSlider
+)
+
+DOCK_APPS = [
+    {"name": "Archivos", "icon": "system-file-manager", "cmd": ["dolphin"], "proc": "dolphin"},
+    {"name": "Firefox", "icon": "firefox", "cmd": ["firefox"], "proc": "firefox"},
+    {"name": "VS Code", "icon": "visual-studio-code", "cmd": ["code"], "proc": "code"},
+    {"name": "Terminal", "icon": "utilities-terminal", "cmd": ["konsole"], "proc": "konsole"},
+    {"name": "Rxni Store", "icon": "system-software-install", "cmd": ["/usr/local/bin/rxni-store"], "proc": "rxni-store"},
+    {"name": "Spotify", "icon": "spotify", "cmd": ["spotify-launcher"], "proc": "spotify"},
+    {"name": "Discord", "icon": "discord", "cmd": ["discord"], "proc": "Discord"},
+    {"name": "Ajustes", "icon": "preferences-system", "cmd": ["systemsettings"], "proc": "systemsettings"},
+]
+
+class ControlCenterPopup(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setWindowFlags(Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.resize(320, 260)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(12)
+
+        title = QLabel("Centro de Control • RxniOS")
+        title.setStyleSheet("color: white; font-weight: bold; font-size: 14px;")
+        layout.addWidget(title)
+
+        btn_style = """
+            QPushButton {
+                background: rgba(59, 130, 246, 130);
+                border: 1px solid rgba(255, 255, 255, 80);
+                border-radius: 14px;
+                color: white;
+                padding: 10px;
+                font-weight: 600;
+            }
+            QPushButton:hover { background: rgba(139, 92, 246, 160); }
+        """
+        row1 = QHBoxLayout()
+        wifi_btn = QPushButton("📶 Wi-Fi")
+        wifi_btn.setStyleSheet(btn_style)
+        wifi_btn.clicked.connect(lambda: subprocess.Popen(["kcmshell6", "kcm_networkmanagement"]))
+
+        bt_btn = QPushButton("🔵 Bluetooth")
+        bt_btn.setStyleSheet(btn_style)
+        bt_btn.clicked.connect(lambda: subprocess.Popen(["kcmshell6", "kcm_bluetooth"]))
+        row1.addWidget(wifi_btn)
+        row1.addWidget(bt_btn)
+        layout.addLayout(row1)
+
+        row2 = QHBoxLayout()
+        bat_btn = QPushButton("🔋 Salud 80% ON")
+        bat_btn.setStyleSheet(btn_style)
+        bat_btn.clicked.connect(lambda: subprocess.run(["sudo", "/usr/local/bin/rxnios-battery-limit", "80"]))
+
+        inst_btn = QPushButton("💿 Instalar RxniOS")
+        inst_btn.setStyleSheet(btn_style)
+        inst_btn.clicked.connect(lambda: subprocess.Popen(["/usr/local/bin/rxnios-installer"]))
+        row2.addWidget(bat_btn)
+        row2.addWidget(inst_btn)
+        layout.addLayout(row2)
+
+        b_lbl = QLabel("☀️ Brillo de Pantalla")
+        b_lbl.setStyleSheet("color: #E2E8F0; font-size: 12px;")
+        layout.addWidget(b_lbl)
+        b_slider = QSlider(Qt.Orientation.Horizontal)
+        b_slider.setRange(10, 100)
+        b_slider.setValue(85)
+        b_slider.valueChanged.connect(lambda v: subprocess.run(["brightnessctl", "set", f"{v}%"], stderr=subprocess.DEVNULL))
+        layout.addWidget(b_slider)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        grad = QLinearGradient(0, 0, self.width(), self.height())
+        grad.setColorAt(0, QColor(20, 26, 48, 235))
+        grad.setColorAt(1, QColor(36, 24, 64, 235))
+        p.setBrush(grad)
+        p.setPen(QPen(QColor(255, 255, 255, 95), 1.4))
+        p.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 24, 24)
+
+class DockButton(QPushButton):
+    def __init__(self, app_info: dict):
+        super().__init__()
+        self.app_info = app_info
+        self.setToolTip(app_info["name"])
+        self.setFixedSize(54, 54)
+        self.setIconSize(QSize(40, 40))
+        icon = QIcon.fromTheme(app_info["icon"], QIcon.fromTheme("application-x-executable"))
+        self.setIcon(icon)
+        self.setStyleSheet("""
+            QPushButton {
+                background: rgba(255, 255, 255, 16);
+                border: 1px solid rgba(255, 255, 255, 45);
+                border-radius: 16px;
+            }
+            QPushButton:hover {
+                background: rgba(255, 255, 255, 48);
+                border: 1px solid rgba(255, 255, 255, 140);
+            }
+        """)
+        self.anim = QPropertyAnimation(self, b"iconSize")
+        self.anim.setDuration(160)
+        self.anim.setEasingCurve(QEasingCurve.Type.OutBack)
+
+    def enterEvent(self, event):
+        self.anim.stop()
+        self.anim.setEndValue(QSize(48, 48))
+        self.anim.start()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.anim.stop()
+        self.anim.setEndValue(QSize(40, 40))
+        self.anim.start()
+        super().leaveEvent(event)
+
+    def bounce_and_launch(self):
+        self.anim.stop()
+        self.anim.setEndValue(QSize(52, 52))
+        self.anim.start()
+        QTimer.singleShot(180, lambda: self.anim.setEndValue(QSize(40, 40)))
+        subprocess.Popen(self.app_info["cmd"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+class LiquidGlassDock(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint |
+            Qt.WindowType.WindowStaysOnTopHint |
+            Qt.WindowType.Tool
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+
+        screen = QApplication.primaryScreen().geometry()
+        dock_w = 820
+        dock_h = 76
+        self.setGeometry((screen.width() - dock_w) // 2, screen.height() - dock_h - 14, dock_w, dock_h)
+
+        self.cc_popup = ControlCenterPopup()
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(18, 8, 18, 8)
+        layout.setSpacing(10)
+
+        self.left_lbl = QLabel("📶 Wi-Fi  •  🔋 100%")
+        self.left_lbl.setStyleSheet("color: #E2E8F0; font-size: 12px; font-weight: 600; padding-right: 6px;")
+        layout.addWidget(self.left_lbl)
+
+        self.indicators = {}
+        for app in DOCK_APPS:
+            box = QVBoxLayout()
+            box.setSpacing(2)
+            btn = DockButton(app)
+            btn.clicked.connect(btn.bounce_and_launch)
+            dot = QLabel("•")
+            dot.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            dot.setStyleSheet("color: transparent; font-size: 12px; font-weight: bold;")
+            self.indicators[app["proc"]] = dot
+            box.addWidget(btn)
+            box.addWidget(dot)
+            layout.addLayout(box)
+
+        self.clock_btn = QPushButton("12:00 • Control")
+        self.clock_btn.setStyleSheet("""
+            QPushButton {
+                background: rgba(255, 255, 255, 24);
+                border: 1px solid rgba(255, 255, 255, 65);
+                border-radius: 16px;
+                color: white;
+                padding: 8px 12px;
+                font-size: 12px;
+                font-weight: 700;
+            }
+            QPushButton:hover { background: rgba(139, 92, 246, 95); }
+        """)
+        self.clock_btn.clicked.connect(self.open_control_center)
+        layout.addWidget(self.clock_btn)
+
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.refresh_status)
+        self.timer.start(2000)
+        self.refresh_status()
+
+    def open_control_center(self):
+        pos = self.mapToGlobal(self.clock_btn.pos())
+        self.cc_popup.move(pos.x() - 180, pos.y() - self.cc_popup.height() - 14)
+        self.cc_popup.show()
+
+    def refresh_status(self):
+        now = datetime.now().strftime("%H:%M")
+        self.clock_btn.setText(f"{now} • Control")
+
+        bat_s = "⚡ AC"
+        for bat in ["/sys/class/power_supply/BAT0", "/sys/class/power_supply/BAT1"]:
+            if os.path.exists(bat):
+                try:
+                    c = open(f"{bat}/capacity").read().strip()
+                    bat_s = f"🔋 {c}%"
+                    break
+                except Exception:
+                    pass
+        self.left_lbl.setText(f"📶 Wi-Fi  •  {bat_s}")
+
+        try:
+            ps = subprocess.check_output(["ps", "-e", "-o", "comm="], timeout=0.5).decode()
+            for proc, dot in self.indicators.items():
+                if proc in ps:
+                    dot.setStyleSheet("color: #60A5FA; font-size: 12px; font-weight: bold;")
+                else:
+                    dot.setStyleSheet("color: transparent; font-size: 12px;")
+        except Exception:
+            pass
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        grad = QLinearGradient(0, 0, 0, self.height())
+        grad.setColorAt(0.0, QColor(255, 255, 255, 46))
+        grad.setColorAt(0.45, QColor(24, 30, 56, 200))
+        grad.setColorAt(1.0, QColor(14, 18, 36, 225))
+        p.setBrush(grad)
+        p.setPen(QPen(QColor(255, 255, 255, 110), 1.5))
+        p.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 36, 36)
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    dock = LiquidGlassDock()
+    dock.show()
+    sys.exit(app.exec())

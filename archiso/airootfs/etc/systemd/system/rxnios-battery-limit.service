@@ -1,0 +1,11 @@
+[Unit]
+Description=RxniOS 80% Battery Health Charge Limiter
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rxnios-battery-limit 80
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

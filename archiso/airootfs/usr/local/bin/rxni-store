@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""Rxni Store — iOS 27 Liquid Glass App Store for RxniOS"""
+import sys
+import subprocess
+from PyQt6.QtCore import Qt, QThread, pyqtSignal
+from PyQt6.QtGui import QFont
+from PyQt6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+    QLabel, QPushButton, QLineEdit, QScrollArea, QFrame, QGridLayout
+)
+
+CATALOG = [
+    {"name": "Firefox", "pkg": "firefox", "cat": "Internet", "desc": "Navegador web rápido y privado", "featured": True},
+    {"name": "Visual Studio Code", "pkg": "code", "cat": "Desarrollo", "desc": "Editor de código profesional", "featured": True},
+    {"name": "Discord", "pkg": "discord", "cat": "Social", "desc": "Chat de voz, video y comunidades", "featured": True},
+    {"name": "Spotify", "pkg": "spotify-launcher", "cat": "Multimedia", "desc": "Música y podcasts en streaming", "featured": True},
+    {"name": "VLC Media Player", "pkg": "vlc", "cat": "Multimedia", "desc": "Reproductor universal de audio y video", "featured": False},
+    {"name": "GIMP", "pkg": "gimp", "cat": "Diseño", "desc": "Editor avanzado de imágenes y fotografía", "featured": False},
+    {"name": "LibreOffice", "pkg": "libreoffice-fresh", "cat": "Productividad", "desc": "Suite ofimática completa y compatible", "featured": True},
+    {"name": "OBS Studio", "pkg": "obs-studio", "cat": "Multimedia", "desc": "Grabación de pantalla y transmisión en vivo", "featured": False},
+    {"name": "Steam", "pkg": "steam", "cat": "Juegos", "desc": "Plataforma de videojuegos en Linux", "featured": True},
+    {"name": "Blender", "pkg": "blender", "cat": "Diseño", "desc": "Modelado, animación y renderizado 3D", "featured": False},
+    {"name": "Telegram Desktop", "pkg": "telegram-desktop", "cat": "Social", "desc": "Mensajería rápida en la nube", "featured": False},
+    {"name": "Kdenlive", "pkg": "kdenlive", "cat": "Multimedia", "desc": "Editor de video profesional no lineal", "featured": False},
+]
+
+class InstallWorker(QThread):
+    finished = pyqtSignal(str, bool)
+
+    def __init__(self, action: str, pkg: str):
+        super().__init__()
+        self.action = action
+        self.pkg = pkg
+
+    def run(self):
+        if self.action == "update":
+            cmd = ["pkexec", "pacman", "-Syu", "--noconfirm"]
+        else:
+            cmd = ["pkexec", "pacman", "-S", "--needed", "--noconfirm", self.pkg]
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.finished.emit(self.pkg, res.returncode == 0)
+
+class RxniStoreWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Rxni Store — Liquid Glass App Store")
+        self.resize(1040, 700)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.current_cat = "Todas"
+        self.workers = []
+
+        root = QWidget()
+        root.setObjectName("GlassRoot")
+        self.setCentralWidget(root)
+
+        self.setStyleSheet("""
+            QWidget#GlassRoot {
+                background-color: rgba(16, 20, 38, 225);
+                border: 1px solid rgba(255, 255, 255, 55);
+                border-radius: 26px;
+            }
+            QLabel { color: #F5F7FF; font-family: 'Inter', sans-serif; }
+            QLineEdit {
+                background: rgba(255, 255, 255, 24);
+                border: 1px solid rgba(255, 255, 255, 65);
+                border-radius: 16px;
+                padding: 10px 16px;
+                color: white;
+                font-size: 14px;
+            }
+            QPushButton#CatBtn {
+                background: rgba(255, 255, 255, 18);
+                border: 1px solid rgba(255, 255, 255, 35);
+                border-radius: 14px;
+                padding: 8px 14px;
+                color: #DCE4FF;
+                font-weight: 600;
+            }
+            QPushButton#CatBtn:hover {
+                background: rgba(110, 150, 255, 70);
+            }
+            QPushButton#InstallBtn {
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #3B82F6, stop:1 #8B5CF6);
+                border: 1px solid rgba(255, 255, 255, 95);
+                border-radius: 14px;
+                padding: 7px 18px;
+                color: white;
+                font-weight: bold;
+            }
+            QPushButton#InstalledBtn {
+                background: rgba(255, 255, 255, 26);
+                border: 1px solid rgba(255, 255, 255, 55);
+                border-radius: 14px;
+                padding: 7px 18px;
+                color: #93C5FD;
+                font-weight: bold;
+            }
+            QFrame#AppCard {
+                background: rgba(255, 255, 255, 20);
+                border: 1px solid rgba(255, 255, 255, 50);
+                border-radius: 20px;
+            }
+        """)
+
+        layout = QVBoxLayout(root)
+        layout.setContentsMargins(26, 24, 26, 24)
+        layout.setSpacing(18)
+
+        header = QHBoxLayout()
+        title = QLabel("Rxni Store")
+        title.setFont(QFont("Inter", 24, QFont.Weight.Bold))
+        subtitle = QLabel("Aplicaciones optimizadas para RxniOS • 1 Clic")
+        subtitle.setStyleSheet("color: #A5B4FC; font-size: 13px;")
+        title_box = QVBoxLayout()
+        title_box.addWidget(title)
+        title_box.addWidget(subtitle)
+        header.addLayout(title_box)
+        header.addStretch()
+
+        self.search_input = QLineEdit()
+        self.search_input.setPlaceholderText("Buscar apps, juegos, herramientas...")
+        self.search_input.setFixedWidth(300)
+        self.search_input.textChanged.connect(self.refresh_grid)
+        header.addWidget(self.search_input)
+
+        update_btn = QPushButton("Actualizar Todo")
+        update_btn.setObjectName("InstallBtn")
+        update_btn.clicked.connect(self.update_all)
+        header.addWidget(update_btn)
+        layout.addLayout(header)
+
+        cat_bar = QHBoxLayout()
+        for cat in ["Todas", "Destacadas", "Internet", "Desarrollo", "Multimedia", "Social", "Diseño", "Productividad", "Juegos"]:
+            btn = QPushButton(cat)
+            btn.setObjectName("CatBtn")
+            btn.clicked.connect(lambda _, c=cat: self.select_category(c))
+            cat_bar.addWidget(btn)
+        cat_bar.addStretch()
+        layout.addLayout(cat_bar)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setStyleSheet("background: transparent; border: none;")
+        self.grid_container = QWidget()
+        self.grid_container.setStyleSheet("background: transparent;")
+        self.grid = QGridLayout(self.grid_container)
+        self.grid.setSpacing(16)
+        scroll.setWidget(self.grid_container)
+        layout.addWidget(scroll)
+
+        self.status_lbl = QLabel("Listo • Actualizaciones automáticas activas")
+        self.status_lbl.setStyleSheet("color: #94A3B8; font-size: 12px;")
+        layout.addWidget(self.status_lbl)
+
+        self.refresh_grid()
+
+    def is_installed(self, pkg: str) -> bool:
+        res = subprocess.run(["pacman", "-Qi", pkg], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return res.returncode == 0
+
+    def select_category(self, cat: str):
+        self.current_cat = cat
+        self.refresh_grid()
+
+    def refresh_grid(self):
+        while self.grid.count():
+            item = self.grid.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+
+        query = self.search_input.text().strip().lower()
+        filtered = []
+        for app in CATALOG:
+            if self.current_cat == "Destacadas" and not app["featured"]:
+                continue
+            elif self.current_cat not in ("Todas", "Destacadas") and app["cat"] != self.current_cat:
+                continue
+            if query and query not in app["name"].lower() and query not in app["desc"].lower():
+                continue
+            filtered.append(app)
+
+        for idx, app in enumerate(filtered):
+            card = QFrame()
+            card.setObjectName("AppCard")
+            cl = QVBoxLayout(card)
+            cl.setContentsMargins(18, 16, 18, 16)
+
+            top = QHBoxLayout()
+            name_lbl = QLabel(app["name"])
+            name_lbl.setFont(QFont("Inter", 14, QFont.Weight.Bold))
+            cat_badge = QLabel(app["cat"])
+            cat_badge.setStyleSheet("background: rgba(139,92,246,70); border-radius: 8px; padding: 2px 8px; font-size: 11px;")
+            top.addWidget(name_lbl)
+            top.addStretch()
+            top.addWidget(cat_badge)
+            cl.addLayout(top)
+
+            desc_lbl = QLabel(app["desc"])
+            desc_lbl.setWordWrap(True)
+            desc_lbl.setStyleSheet("color: #CBD5E1; font-size: 12px;")
+            cl.addWidget(desc_lbl)
+
+            installed = self.is_installed(app["pkg"])
+            btn = QPushButton("Instalado ✓" if installed else "Instalar")
+            btn.setObjectName("InstalledBtn" if installed else "InstallBtn")
+            if not installed:
+                btn.clicked.connect(lambda _, p=app["pkg"], b=btn: self.install_pkg(p, b))
+            cl.addWidget(btn, alignment=Qt.AlignmentFlag.AlignRight)
+
+            self.grid.addWidget(card, idx // 3, idx % 3)
+
+    def install_pkg(self, pkg: str, btn: QPushButton):
+        btn.setEnabled(False)
+        btn.setText("Instalando...")
+        self.status_lbl.setText(f"Instalando {pkg} desde Rxni Store...")
+        worker = InstallWorker("install", pkg)
+        worker.finished.connect(self.on_finished)
+        self.workers.append(worker)
+        worker.start()
+
+    def update_all(self):
+        self.status_lbl.setText("Actualizando todo RxniOS...")
+        worker = InstallWorker("update", "system")
+        worker.finished.connect(self.on_finished)
+        self.workers.append(worker)
+        worker.start()
+
+    def on_finished(self, pkg: str, ok: bool):
+        self.status_lbl.setText(f"{'Completado' if ok else 'Error'}: {pkg}")
+        self.refresh_grid()
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    win = RxniStoreWindow()
+    win.show()
+    sys.exit(app.exec())

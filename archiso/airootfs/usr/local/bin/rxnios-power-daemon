@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""RxniOS Power & Background Process Optimizer Daemon"""
+import os
+import time
+import glob
+import subprocess
+import psutil
+
+IDLE_DIM_SECONDS = 90
+CHECK_INTERVAL = 5
+saved_brightness = None
+is_dimmed = False
+
+PROTECTED_PROCS = {
+    "kwin_wayland", "plasmashell", "pipewire", "wireplumber", "rxnios-dock",
+    "rxnios-dynamic-island", "rxnios-oobe", "rxni-store", "systemd", "dbus-daemon"
+}
+
+def get_brightness():
+    for path in glob.glob("/sys/class/backlight/*/brightness"):
+        try:
+            with open(path) as f:
+                return int(f.read().strip()), path
+        except Exception:
+            pass
+    return None, None
+
+def get_max_brightness(bpath):
+    mpath = os.path.join(os.path.dirname(bpath), "max_brightness")
+    try:
+        with open(mpath) as f:
+            return int(f.read().strip())
+    except Exception:
+        return 100
+
+def set_brightness(val, bpath):
+    try:
+        with open(bpath, "w") as f:
+            f.write(str(max(1, int(val))))
+    except Exception:
+        pass
+
+def set_cpu_governor(gov: str):
+    for gpath in glob.glob("/sys/devices/system/cpu/cpu*/cpufreq/scaling_governor"):
+        try:
+            with open(gpath, "w") as f:
+                f.write(gov)
+        except Exception:
+            pass
+
+def get_idle_seconds() -> float:
+    try:
+        out = subprocess.check_output(
+            ["qdbus6", "org.freedesktop.ScreenSaver", "/ScreenSaver", "GetSessionIdleTime"],
+            stderr=subprocess.DEVNULL, timeout=1
+        ).decode().strip()
+        return int(out) / 1000.0
+    except Exception:
+        return 0.0
+
+def optimize_background_apps():
+    for proc in psutil.process_iter(["pid", "name", "cpu_percent", "nice"]):
+        try:
+            name = proc.info["name"] or ""
+            if name in PROTECTED_PROCS or proc.info["pid"] < 1000:
+                continue
+            cpu = proc.info["cpu_percent"] or 0.0
+            if cpu > 35.0 and (proc.info["nice"] or 0) < 10:
+                proc.nice(10)
+        except Exception:
+            pass
+
+def main():
+    global saved_brightness, is_dimmed
+    subprocess.run(["/usr/local/bin/rxnios-battery-limit", "80"], check=False)
+    while True:
+        idle = get_idle_seconds()
+        cur_b, bpath = get_brightness()
+        if idle >= IDLE_DIM_SECONDS and not is_dimmed:
+            if cur_b is not None and bpath is not None:
+                saved_brightness = cur_b
+                max_b = get_max_brightness(bpath)
+                set_brightness(max(int(max_b * 0.15), 5), bpath)
+            set_cpu_governor("powersave")
+            is_dimmed = True
+        elif idle < IDLE_DIM_SECONDS and is_dimmed:
+            if saved_brightness is not None and bpath is not None:
+                set_brightness(saved_brightness, bpath)
+            set_cpu_governor("schedutil")
+            is_dimmed = False
+
+        optimize_background_apps()
+        time.sleep(CHECK_INTERVAL)
+
+if __name__ == "__main__":
+    main()

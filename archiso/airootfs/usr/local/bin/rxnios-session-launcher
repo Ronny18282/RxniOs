@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+sleep 1
+
+if [ -f /etc/rxnios/oobe-pending ]; then
+    /usr/local/bin/rxnios-oobe &
+    exit 0
+fi
+
+/usr/local/bin/rxnios-dynamic-island &
+/usr/local/bin/rxnios-dock &
+
+if [ -f /etc/rxnios/live-mode ]; then
+    /usr/local/bin/rxnios-installer &
+fi

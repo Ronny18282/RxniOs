@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""rxni — Official RxniOS CLI Package Manager, Store Launcher & System Info Tool"""
+import sys
+import os
+import subprocess
+import platform
+
+CYAN = "\033[96m"
+PURPLE = "\033[95m"
+BOLD = "\033[1m"
+RESET = "\033[0m"
+
+BANNER = f"""{PURPLE}{BOLD}
+  ██████╗ ██╗  ██╗███╗   ██╗██╗ ██████╗ ███████╗
+  ██╔══██╗╚██╗██╔╝████╗  ██║██║██╔═══██╗██╔════╝
+  ██████╔╝ ╚███╔╝ ██╔██╗ ██║██║██║   ██║███████╗
+  ██╔══██╗ ██╔██╗ ██║╚██╗██║██║██║   ██║╚════██║
+  ██║  ██║██╔╝ ██╗██║ ╚████║██║╚██████╔╝███████║
+  ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝╚═╝ ╚═════╝ ╚══════╝
+{CYAN}       iOS 27 Liquid Glass Edition • Arch Linux Base{RESET}"""
+
+def get_battery_status():
+    for bat in ["/sys/class/power_supply/BAT0", "/sys/class/power_supply/BAT1"]:
+        if os.path.exists(bat):
+            try:
+                cap = open(f"{bat}/capacity").read().strip()
+                stat = open(f"{bat}/status").read().strip()
+                limit = "80%"
+                if os.path.exists(f"{bat}/charge_control_end_threshold"):
+                    limit = open(f"{bat}/charge_control_end_threshold").read().strip() + "%"
+                return f"{cap}% ({stat}, Límite salud: {limit})"
+            except Exception:
+                pass
+    return "Conectado a corriente (AC)"
+
+def get_ram_info():
+    try:
+        with open("/proc/meminfo") as f:
+            lines = {l.split(":")[0]: int(l.split(":")[1].strip().split()[0]) for l in f}
+        total = lines["MemTotal"] / 1024 / 1024
+        avail = lines["MemAvailable"] / 1024 / 1024
+        used = total - avail
+        return f"{used:.1f} GiB / {total:.1f} GiB (+ zram zstd)"
+    except Exception:
+        return "Desconocido"
+
+def cmd_info():
+    print(BANNER)
+    print(f"  {BOLD}Sistema:{RESET}      RxniOS 1.0 (x86_64)")
+    print(f"  {BOLD}Kernel:{RESET}       {platform.release()}")
+    print(f"  {BOLD}Escritorio:{RESET}   KDE Plasma 6 + Wayland (120Hz VRR)")
+    print(f"  {BOLD}Interfaz:{RESET}     iOS 27 Liquid Glass + Isla Dinámica")
+    print(f"  {BOLD}Memoria:{RESET}      {get_ram_info()}")
+    print(f"  {BOLD}Batería:{RESET}      {get_battery_status()}")
+    print(f"  {BOLD}Zona Horaria:{RESET} America/Guayaquil\n")
+
+def cmd_install(pkgs):
+    if not pkgs:
+        print("Uso: rxni install <paquete1> [paquete2 ...]")
+        sys.exit(1)
+    print(f"{CYAN}[RxniOS]{RESET} Instalando: {', '.join(pkgs)}...")
+    subprocess.run(["sudo", "pacman", "-S", "--needed", "--noconfirm"] + pkgs, check=False)
+
+def cmd_update():
+    print(f"{CYAN}[RxniOS]{RESET} Actualizando sistema y repositorios...")
+    subprocess.run(["sudo", "pacman", "-Syu", "--noconfirm"], check=False)
+
+def cmd_store():
+    print(f"{PURPLE}[RxniOS]{RESET} Abriendo Rxni Store...")
+    subprocess.Popen(["/usr/local/bin/rxni-store"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+def main():
+    if len(sys.argv) < 2:
+        cmd_info()
+        print("Comandos disponibles:")
+        print("  rxni install <paquete>   Instala aplicaciones al instante")
+        print("  rxni update              Actualiza todo RxniOS")
+        print("  rxni store               Abre la tienda gráfica Rxni Store")
+        print("  rxni info                Muestra información del sistema\n")
+        return
+
+    cmd = sys.argv[1].lower()
+    if cmd == "install":
+        cmd_install(sys.argv[2:])
+    elif cmd == "update":
+        cmd_update()
+    elif cmd == "store":
+        cmd_store()
+    elif cmd == "info":
+        cmd_info()
+    else:
+        print(f"Comando desconocido: {cmd}. Usa: rxni [install|update|store|info]")
+        sys.exit(1)
+
+if __name__ == "__main__":
+    main()

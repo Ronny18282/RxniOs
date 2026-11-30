@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "RxniOS Design"
+            }
+        ],
+        "Id": "RxniOS",
+        "License": "GPL-3.0",
+        "Name": "RxniOS Liquid Crystal"
+    }
+}

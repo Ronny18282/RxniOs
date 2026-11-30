@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=RxniOS Liquid Glass Shell
+Exec=/usr/local/bin/rxnios-session-launcher
+OnlyShowIn=KDE;
+X-KDE-autostart-phase=2

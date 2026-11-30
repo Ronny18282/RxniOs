@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+"""RxniOS First-Boot Out-Of-Box Experience (OOBE) — iOS 27 Liquid Glass Style"""
+import sys
+import os
+import subprocess
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QFont, QPainter, QColor, QLinearGradient, QPen
+from PyQt6.QtWidgets import (
+    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+    QStackedWidget, QComboBox, QLineEdit, QListWidget, QFileDialog
+)
+
+TEXTS = {
+    "es": {
+        "welcome_title": "Bienvenido a RxniOS",
+        "welcome_sub": "Experiencia iOS 27 Liquid Glass • KDE Plasma Wayland 120Hz",
+        "next": "Continuar →",
+        "lang_title": "Idioma y Teclado",
+        "tz_title": "Zona Horaria",
+        "wifi_title": "Conexión Wi-Fi",
+        "wifi_pass": "Contraseña Wi-Fi (opcional si es abierta)",
+        "user_title": "Crea tu Cuenta y Foto de Perfil",
+        "fullname": "Nombre completo (ej. Alex)",
+        "username": "Nombre de usuario (sin espacios, ej. alex)",
+        "password": "Contraseña",
+        "avatar_btn": "Elegir Foto de Perfil...",
+        "theme_title": "Elige tu Estilo Liquid Glass",
+        "dark_btn": "🌙 Liquid Glass Oscuro (Recomendado)",
+        "light_btn": "☀️ Liquid Glass Claro",
+        "start_btn": "✨ Empezar a usar RxniOS",
+    },
+    "en": {
+        "welcome_title": "Welcome to RxniOS",
+        "welcome_sub": "iOS 27 Liquid Glass Experience • KDE Plasma Wayland 120Hz",
+        "next": "Continue →",
+        "lang_title": "Language & Keyboard",
+        "tz_title": "Time Zone",
+        "wifi_title": "Wi-Fi Connection",
+        "wifi_pass": "Wi-Fi Password (optional if open)",
+        "user_title": "Create Account & Profile Picture",
+        "fullname": "Full Name (e.g. Alex)",
+        "username": "Username (lowercase, e.g. alex)",
+        "password": "Password",
+        "avatar_btn": "Choose Profile Photo...",
+        "theme_title": "Choose Your Liquid Glass Style",
+        "dark_btn": "🌙 Liquid Glass Dark (Recommended)",
+        "light_btn": "☀️ Liquid Glass Light",
+        "start_btn": "✨ Get Started with RxniOS",
+    }
+}
+
+class RxniOOBE(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
+        self.showFullScreen()
+        self.lang = "es"
+        self.selected_theme = "dark"
+        self.avatar_path = ""
+
+        self.setStyleSheet("""
+            QLabel { color: #F8FAFC; font-family: 'Inter', sans-serif; }
+            QLineEdit, QComboBox, QListWidget {
+                background: rgba(255, 255, 255, 26);
+                border: 1px solid rgba(255, 255, 255, 75);
+                border-radius: 14px;
+                padding: 10px 14px;
+                color: white;
+                font-size: 14px;
+            }
+            QPushButton#PrimaryBtn {
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #3B82F6, stop:1 #9333EA);
+                border: 1px solid rgba(255, 255, 255, 120);
+                border-radius: 16px;
+                padding: 12px 26px;
+                color: white;
+                font-size: 15px;
+                font-weight: bold;
+            }
+            QPushButton#GlassBtn {
+                background: rgba(255, 255, 255, 24);
+                border: 1px solid rgba(255, 255, 255, 65);
+                border-radius: 14px;
+                padding: 10px 18px;
+                color: white;
+                font-size: 14px;
+            }
+        """)
+
+        outer = QVBoxLayout(self)
+        outer.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self.card = QWidget()
+        self.card.setFixedSize(680, 520)
+        card_layout = QVBoxLayout(self.card)
+        card_layout.setContentsMargins(40, 36, 40, 36)
+        card_layout.setSpacing(18)
+
+        self.stack = QStackedWidget()
+        card_layout.addWidget(self.stack)
+
+        p0 = QWidget()
+        l0 = QVBoxLayout(p0)
+        l0.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo = QLabel("◈ RxniOS")
+        logo.setFont(QFont("Inter", 42, QFont.Weight.Bold))
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.w_title = QLabel()
+        self.w_title.setFont(QFont("Inter", 22, QFont.Weight.Bold))
+        self.w_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.w_sub = QLabel()
+        self.w_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.w_sub.setStyleSheet("color: #C7D2FE; font-size: 14px;")
+
+        lang_row = QHBoxLayout()
+        es_btn = QPushButton("🇪🇨 Español")
+        es_btn.setObjectName("GlassBtn")
+        es_btn.clicked.connect(lambda: self.set_lang("es"))
+        en_btn = QPushButton("🇺🇸 English")
+        en_btn.setObjectName("GlassBtn")
+        en_btn.clicked.connect(lambda: self.set_lang("en"))
+        lang_row.addWidget(es_btn)
+        lang_row.addWidget(en_btn)
+
+        self.p0_next = QPushButton()
+        self.p0_next.setObjectName("PrimaryBtn")
+        self.p0_next.clicked.connect(lambda: self.stack.setCurrentIndex(1))
+
+        l0.addWidget(logo)
+        l0.addWidget(self.w_title)
+        l0.addWidget(self.w_sub)
+        l0.addSpacing(12)
+        l0.addLayout(lang_row)
+        l0.addSpacing(16)
+        l0.addWidget(self.p0_next)
+        self.stack.addWidget(p0)
+
+        p1 = QWidget()
+        l1 = QVBoxLayout(p1)
+        self.t_lang_kb = QLabel()
+        self.t_lang_kb.setFont(QFont("Inter", 18, QFont.Weight.Bold))
+        self.kb_combo = QComboBox()
+        self.kb_combo.addItems(["latam (Español Latinoamérica)", "es (Español España)", "us (English US)"])
+
+        self.t_tz = QLabel()
+        self.t_tz.setFont(QFont("Inter", 18, QFont.Weight.Bold))
+        self.tz_combo = QComboBox()
+        self.tz_combo.addItems([
+            "America/Guayaquil", "America/Bogota", "America/Lima",
+            "America/Mexico_City", "America/New_York", "Europe/Madrid"
+        ])
+
+        nav1 = QHBoxLayout()
+        b1 = QPushButton("←")
+        b1.setObjectName("GlassBtn")
+        b1.clicked.connect(lambda: self.stack.setCurrentIndex(0))
+        n1 = QPushButton("→")
+        n1.setObjectName("PrimaryBtn")
+        n1.clicked.connect(lambda: self.stack.setCurrentIndex(2))
+        nav1.addWidget(b1)
+        nav1.addStretch()
+        nav1.addWidget(n1)
+
+        l1.addWidget(self.t_lang_kb)
+        l1.addWidget(self.kb_combo)
+        l1.addSpacing(10)
+        l1.addWidget(self.t_tz)
+        l1.addWidget(self.tz_combo)
+        l1.addStretch()
+        l1.addLayout(nav1)
+        self.stack.addWidget(p1)
+
+        p2 = QWidget()
+        l2 = QVBoxLayout(p2)
+        self.t_wifi = QLabel()
+        self.t_wifi.setFont(QFont("Inter", 18, QFont.Weight.Bold))
+        self.wifi_list = QListWidget()
+        self.wifi_pass = QLineEdit()
+        self.wifi_pass.setEchoMode(QLineEdit.EchoMode.Password)
+
+        scan_btn = QPushButton("🔄 Buscar Wi-Fi")
+        scan_btn.setObjectName("GlassBtn")
+        scan_btn.clicked.connect(self.scan_wifi)
+
+        nav2 = QHBoxLayout()
+        b2 = QPushButton("←")
+        b2.setObjectName("GlassBtn")
+        b2.clicked.connect(lambda: self.stack.setCurrentIndex(1))
+        n2 = QPushButton("→")
+        n2.setObjectName("PrimaryBtn")
+        n2.clicked.connect(self.connect_wifi_and_next)
+        nav2.addWidget(b2)
+        nav2.addWidget(scan_btn)
+        nav2.addStretch()
+        nav2.addWidget(n2)
+
+        l2.addWidget(self.t_wifi)
+        l2.addWidget(self.wifi_list)
+        l2.addWidget(self.wifi_pass)
+        l2.addLayout(nav2)
+        self.stack.addWidget(p2)
+
+        p3 = QWidget()
+        l3 = QVBoxLayout(p3)
+        self.t_user = QLabel()
+        self.t_user.setFont(QFont("Inter", 18, QFont.Weight.Bold))
+        self.in_fullname = QLineEdit()
+        self.in_username = QLineEdit()
+        self.in_password = QLineEdit()
+        self.in_password.setEchoMode(QLineEdit.EchoMode.Password)
+
+        self.avatar_btn = QPushButton()
+        self.avatar_btn.setObjectName("GlassBtn")
+        self.avatar_btn.clicked.connect(self.pick_avatar)
+
+        nav3 = QHBoxLayout()
+        b3 = QPushButton("←")
+        b3.setObjectName("GlassBtn")
+        b3.clicked.connect(lambda: self.stack.setCurrentIndex(2))
+        n3 = QPushButton("→")
+        n3.setObjectName("PrimaryBtn")
+        n3.clicked.connect(lambda: self.stack.setCurrentIndex(4))
+        nav3.addWidget(b3)
+        nav3.addStretch()
+        nav3.addWidget(n3)
+
+        l3.addWidget(self.t_user)
+        l3.addWidget(self.in_fullname)
+        l3.addWidget(self.in_username)
+        l3.addWidget(self.in_password)
+        l3.addWidget(self.avatar_btn)
+        l3.addStretch()
+        l3.addLayout(nav3)
+        self.stack.addWidget(p3)
+
+        p4 = QWidget()
+        l4 = QVBoxLayout(p4)
+        self.t_theme = QLabel()
+        self.t_theme.setFont(QFont("Inter", 18, QFont.Weight.Bold))
+
+        self.dark_btn = QPushButton()
+        self.dark_btn.setObjectName("GlassBtn")
+        self.dark_btn.clicked.connect(lambda: self.set_theme("dark"))
+
+        self.light_btn = QPushButton()
+        self.light_btn.setObjectName("GlassBtn")
+        self.light_btn.clicked.connect(lambda: self.set_theme("light"))
+
+        self.start_btn = QPushButton()
+        self.start_btn.setObjectName("PrimaryBtn")
+        self.start_btn.clicked.connect(self.finish_setup)
+
+        l4.addWidget(self.t_theme)
+        l4.addWidget(self.dark_btn)
+        l4.addWidget(self.light_btn)
+        l4.addStretch()
+        l4.addWidget(self.start_btn)
+        self.stack.addWidget(p4)
+
+        outer.addWidget(self.card)
+        self.set_lang("es")
+        self.scan_wifi()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        bg = QLinearGradient(0, 0, self.width(), self.height())
+        if self.selected_theme == "dark":
+            bg.setColorAt(0.0, QColor(10, 14, 34))
+            bg.setColorAt(0.5, QColor(28, 22, 68))
+            bg.setColorAt(1.0, QColor(14, 38, 78))
+        else:
+            bg.setColorAt(0.0, QColor(195, 220, 255))
+            bg.setColorAt(0.5, QColor(220, 205, 255))
+            bg.setColorAt(1.0, QColor(180, 235, 255))
+        p.fillRect(self.rect(), bg)
+
+        cr = self.card.geometry()
+        p.setBrush(QColor(22, 26, 52, 210) if self.selected_theme == "dark" else QColor(30, 36, 65, 185))
+        p.setPen(QPen(QColor(255, 255, 255, 115), 1.8))
+        p.drawRoundedRect(cr, 34, 34)
+
+    def set_lang(self, lang: str):
+        self.lang = lang
+        t = TEXTS[lang]
+        self.w_title.setText(t["welcome_title"])
+        self.w_sub.setText(t["welcome_sub"])
+        self.p0_next.setText(t["next"])
+        self.t_lang_kb.setText(t["lang_title"])
+        self.t_tz.setText(t["tz_title"])
+        self.t_wifi.setText(t["wifi_title"])
+        self.wifi_pass.setPlaceholderText(t["wifi_pass"])
+        self.t_user.setText(t["user_title"])
+        self.in_fullname.setPlaceholderText(t["fullname"])
+        self.in_username.setPlaceholderText(t["username"])
+        self.in_password.setPlaceholderText(t["password"])
+        self.avatar_btn.setText(t["avatar_btn"])
+        self.t_theme.setText(t["theme_title"])
+        self.dark_btn.setText(t["dark_btn"])
+        self.light_btn.setText(t["light_btn"])
+        self.start_btn.setText(t["start_btn"])
+
+    def set_theme(self, theme: str):
+        self.selected_theme = theme
+        self.update()
+
+    def scan_wifi(self):
+        self.wifi_list.clear()
+        try:
+            out = subprocess.check_output(
+                ["nmcli", "-t", "-f", "SSID,SIGNAL", "dev", "wifi", "list"],
+                stderr=subprocess.DEVNULL, timeout=3
+            ).decode()
+            seen = set()
+            for line in out.splitlines():
+                parts = line.split(":")
+                if parts and parts[0] and parts[0] not in seen:
+                    seen.add(parts[0])
+                    sig = parts[1] if len(parts) > 1 else "?"
+                    self.wifi_list.addItem(f"{parts[0]} ({sig}%)")
+        except Exception:
+            self.wifi_list.addItem("Ethernet / Conexión Cableada Activa")
+
+    def connect_wifi_and_next(self):
+        item = self.wifi_list.currentItem()
+        if item and "(" in item.text():
+            ssid = item.text().split(" (")[0]
+            pwd = self.wifi_pass.text().strip()
+            cmd = ["nmcli", "dev", "wifi", "connect", ssid]
+            if pwd:
+                cmd += ["password", pwd]
+            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.stack.setCurrentIndex(3)
+
+    def pick_avatar(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Foto de Perfil", "/usr/share", "Images (*.png *.jpg *.jpeg)")
+        if path:
+            self.avatar_path = path
+            self.avatar_btn.setText(f"✓ Foto: {os.path.basename(path)}")
+
+    def finish_setup(self):
+        uname = self.in_username.text().strip().lower() or "rxni"
+        fname = self.in_fullname.text().strip() or uname.capitalize()
+        pwd = self.in_password.text().strip() or "rxnios"
+        tz = self.tz_combo.currentText()
+        kb = self.kb_combo.currentText().split(" ")[0]
+
+        subprocess.run(["sudo", "timedatectl", "set-timezone", tz], check=False)
+        subprocess.run(["sudo", "localectl", "set-keymap", kb], check=False)
+
+        subprocess.run(["sudo", "useradd", "-m", "-G", "wheel,audio,video,network,storage,power", "-c", fname, uname], check=False)
+        p = subprocess.Popen(["sudo", "chpasswd"], stdin=subprocess.PIPE)
+        p.communicate(f"{uname}:{pwd}".encode())
+
+        if self.avatar_path and os.path.exists(self.avatar_path):
+            subprocess.run(["sudo", "cp", self.avatar_path, f"/home/{uname}/.face.icon"], check=False)
+            subprocess.run(["sudo", "chown", f"{uname}:{uname}", f"/home/{uname}/.face.icon"], check=False)
+
+        if self.selected_theme == "light":
+            subprocess.run(["lookandfeeltool", "-a", "org.kde.breeze.desktop"], check=False)
+        else:
+            subprocess.run(["lookandfeeltool", "-a", "org.kde.breezedark.desktop"], check=False)
+
+        sddm_conf = f"[Autologin]\nUser={uname}\nSession=plasma\n"
+        subprocess.run(["sudo", "bash", "-c", f"printf '{sddm_conf}' > /etc/sddm.conf.d/autologin.conf"], check=False)
+        subprocess.run(["sudo", "rm", "-f", "/etc/rxnios/oobe-pending"], check=False)
+
+        subprocess.Popen(["/usr/local/bin/rxnios-dynamic-island"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen(["/usr/local/bin/rxnios-dock"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.close()
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    oobe = RxniOOBE()
+    oobe.show()
+    sys.exit(app.exec())

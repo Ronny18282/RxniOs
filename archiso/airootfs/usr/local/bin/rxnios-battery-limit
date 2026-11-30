@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+LIMIT="${1:-80}"
+for bat in /sys/class/power_supply/BAT*; do
+    [ -d "$bat" ] || continue
+    if [ -f "$bat/charge_control_end_threshold" ]; then
+        echo "$LIMIT" > "$bat/charge_control_end_threshold" 2>/dev/null || true
+    fi
+    if [ -f "$bat/charge_stop_threshold" ]; then
+        echo "$LIMIT" > "$bat/charge_stop_threshold" 2>/dev/null || true
+    fi
+done
+for conserv in /sys/bus/platform/drivers/ideapad_acpi/VPC2004:*/conservation_mode; do
+    if [ -f "$conserv" ]; then
+        if [ "$LIMIT" -le 80 ]; then
+            echo 1 > "$conserv" 2>/dev/null || true
+        else
+            echo 0 > "$conserv" 2>/dev/null || true
+        fi
+    fi
+done

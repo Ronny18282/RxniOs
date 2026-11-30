@@ -1,0 +1,102 @@
+# Base & Kernel
+base
+linux
+linux-firmware
+mkinitcpio
+mkinitcpio-archiso
+syslinux
+grub
+efibootmgr
+os-prober
+amd-ucode
+intel-ucode
+
+# Filesystems & Direct Installer Tools
+arch-install-scripts
+parted
+dosfstools
+e2fsprogs
+btrfs-progs
+squashfs-tools
+rsync
+sudo
+polkit
+polkit-kde-agent
+
+# Networking & Bluetooth
+networkmanager
+nm-connection-editor
+bluez
+bluez-utils
+bluedevil
+openssh
+curl
+wget
+
+# Audio (PipeWire)
+pipewire
+pipewire-alsa
+pipewire-pulse
+pipewire-jack
+wireplumber
+playerctl
+pavucontrol
+
+# KDE Plasma 6 + Wayland (120Hz)
+wayland
+wayland-protocols
+xorg-xwayland
+plasma-desktop
+kwin
+plasma-workspace
+plasma-pa
+plasma-nm
+powerdevil
+kscreen
+sddm
+xdg-desktop-portal-kde
+qt6-wayland
+qt5-wayland
+kvantum
+breeze
+breeze-gtk
+spectacle
+gwenview
+ark
+kate
+brightnessctl
+
+# Fonts & Icons
+noto-fonts
+noto-fonts-cjk
+noto-fonts-emoji
+ttf-inter
+ttf-jetbrains-mono
+papirus-icon-theme
+
+# Python & Liquid Glass Desktop Components
+python
+python-pyqt6
+python-dbus
+python-psutil
+python-requests
+python-gobject
+
+# Requested Applications
+firefox
+code
+konsole
+dolphin
+discord
+spotify-launcher
+vlc
+gimp
+libreoffice-fresh
+
+# Battery & Performance Optimization
+tlp
+tlp-rdw
+cpupower
+zram-generator
+irqbalance
+earlyoom
