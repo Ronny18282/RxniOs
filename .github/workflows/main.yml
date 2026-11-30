@@ -1,0 +1,83 @@
+name: Build RxniOS ISO
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-rxnios-iso:
+    name: Build RxniOS-v1.0.iso with archiso
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+      options: --privileged
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare Arch Linux build environment
+        run: |
+          pacman-key --init
+          pacman-key --populate archlinux
+          pacman -Syu --noconfirm --needed \
+            archiso \
+            grub \
+            squashfs-tools \
+            libisoburn \
+            dosfstools \
+            erofs-utils \
+            mtools \
+            edk2-ovmf \
+            git
+
+      - name: Configure permissions, symlinks and systemd services
+        run: |
+          chmod +x archiso/profiledef.sh
+          chmod +x archiso/airootfs/usr/local/bin/*
+          chmod 750 archiso/airootfs/etc/sudoers.d
+          chmod 440 archiso/airootfs/etc/sudoers.d/*
+
+          mkdir -p archiso/airootfs/etc/systemd/system/multi-user.target.wants
+          mkdir -p archiso/airootfs/etc/systemd/system/timers.target.wants
+
+          ln -sf /usr/lib/systemd/system/sddm.service archiso/airootfs/etc/systemd/system/display-manager.service
+          ln -sf /usr/lib/systemd/system/NetworkManager.service archiso/airootfs/etc/systemd/system/multi-user.target.wants/NetworkManager.service
+          ln -sf /usr/lib/systemd/system/bluetooth.service archiso/airootfs/etc/systemd/system/multi-user.target.wants/bluetooth.service
+          ln -sf /usr/lib/systemd/system/tlp.service archiso/airootfs/etc/systemd/system/multi-user.target.wants/tlp.service
+          ln -sf /usr/lib/systemd/system/irqbalance.service archiso/airootfs/etc/systemd/system/multi-user.target.wants/irqbalance.service
+          ln -sf /usr/lib/systemd/system/earlyoom.service archiso/airootfs/etc/systemd/system/multi-user.target.wants/earlyoom.service
+          ln -sf /usr/lib/systemd/system/rxnios-battery-limit.service archiso/airootfs/etc/systemd/system/multi-user.target.wants/rxnios-battery-limit.service
+          ln -sf /usr/lib/systemd/system/rxnios-power-daemon.service archiso/airootfs/etc/systemd/system/multi-user.target.wants/rxnios-power-daemon.service
+          ln -sf /usr/lib/systemd/system/rxnios-autoupdate.timer archiso/airootfs/etc/systemd/system/timers.target.wants/rxnios-autoupdate.timer
+
+      - name: Build RxniOS ISO with mkarchiso
+        run: |
+          mkdir -p /tmp/archiso-work out
+          mkarchiso -v -w /tmp/archiso-work -o out ./archiso
+          ISO_FILE=$(ls out/rxnios-*.iso | head -n 1)
+          mv "$ISO_FILE" out/RxniOS-v1.0.iso
+          cd out && sha256sum RxniOS-v1.0.iso > RxniOS-v1.0.iso.sha256
+
+      - name: Publish RxniOS-v1.0.iso to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0
+          name: RxniOS v1.0 (iOS 27 Liquid Glass Edition)
+          body: |
+            ## RxniOS v1.0 — ISO Directa Lista para Instalar
+            - **Base:** Arch Linux + KDE Plasma 6 Wayland (120Hz)
+            - **Interfaz:** iOS 27 Liquid Glass, Isla Dinámica y Dock flotante
+            - **Incluye:** Rxni Store, CLI `rxni`, Firefox, VS Code, Konsole, Dolphin, Discord, Spotify, VLC, GIMP, LibreOffice
+            - **Optimización:** Arranque en menos de 10s, zram, TLP, límite de carga al 80% y ahorro adaptativo de CPU/brillo.
+          files: |
+            out/RxniOS-v1.0.iso
+            out/RxniOS-v1.0.iso.sha256
+          draft: false
+          prerelease: false
