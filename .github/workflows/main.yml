@@ -38,17 +38,24 @@ jobs:
             erofs-utils \
             mtools \
             edk2-ovmf \
-            xz \
             git
 
-      - name: Configure loop devices, compression and systemd services
+      - name: Configure loop devices, archiso initramfs hooks and systemd services
         run: |
           modprobe loop 2>/dev/null || true
           for i in $(seq 0 7); do
             [ -e "/dev/loop$i" ] || mknod -m 0660 "/dev/loop$i" b 7 "$i" || true
           done
 
-          sed -i "s/airootfs_image_tool_options=.*/airootfs_image_tool_options=('-comp' 'xz' '-Xbcj' 'x86' '-b' '1M')/" archiso/profiledef.sh
+          mkdir -p archiso/airootfs/etc/mkinitcpio.conf.d
+          cat << 'EOF' > archiso/airootfs/etc/mkinitcpio.conf.d/archiso.conf
+          HOOKS=(base udev microcode modconf kms memdisk archiso archiso_loop_mnt archiso_pxe_common archiso_pxe_nbd archiso_pxe_http archiso_pxe_nfs block filesystems keyboard)
+          EOF
+
+          sed -i 's|/arch/boot/intel-ucode.img ||g; s|/arch/boot/amd-ucode.img ||g' \
+            archiso/grub/*.cfg \
+            archiso/efiboot/loader/entries/*.conf \
+            archiso/syslinux/*.cfg 2>/dev/null || true
 
           chmod +x archiso/profiledef.sh
           chmod +x archiso/airootfs/usr/local/bin/* 2>/dev/null || true
