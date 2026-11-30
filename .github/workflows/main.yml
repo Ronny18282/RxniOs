@@ -40,22 +40,27 @@ jobs:
             edk2-ovmf \
             git
 
-      - name: Configure loop devices, archiso initramfs hooks and systemd services
+      - name: Configure loop devices, mkinitcpio.conf, bootloaders and services
         run: |
           modprobe loop 2>/dev/null || true
           for i in $(seq 0 7); do
             [ -e "/dev/loop$i" ] || mknod -m 0660 "/dev/loop$i" b 7 "$i" || true
           done
 
-          mkdir -p archiso/airootfs/etc/mkinitcpio.conf.d
-          cat << 'EOF' > archiso/airootfs/etc/mkinitcpio.conf.d/archiso.conf
-          HOOKS=(base udev microcode modconf kms memdisk archiso archiso_loop_mnt archiso_pxe_common archiso_pxe_nbd archiso_pxe_http archiso_pxe_nfs block filesystems keyboard)
-          EOF
+          mkdir -p archiso/airootfs/etc
+          printf '%s\n' \
+            'MODULES=()' \
+            'BINARIES=()' \
+            'FILES=()' \
+            'HOOKS=(base udev microcode modconf kms memdisk archiso archiso_loop_mnt archiso_pxe_common archiso_pxe_nbd archiso_pxe_http archiso_pxe_nfs block filesystems keyboard)' \
+            > archiso/airootfs/etc/mkinitcpio.conf
 
-          sed -i 's|/arch/boot/intel-ucode.img ||g; s|/arch/boot/amd-ucode.img ||g' \
+          sed -i -E 's|[^[:space:]]*(intel|amd)-ucode\.img[[:space:]]*||g' \
             archiso/grub/*.cfg \
             archiso/efiboot/loader/entries/*.conf \
             archiso/syslinux/*.cfg 2>/dev/null || true
+          sed -i '/^[[:space:]]*initrd[[:space:]]*$/d' \
+            archiso/efiboot/loader/entries/*.conf 2>/dev/null || true
 
           chmod +x archiso/profiledef.sh
           chmod +x archiso/airootfs/usr/local/bin/* 2>/dev/null || true
