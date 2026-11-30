@@ -24,7 +24,11 @@ jobs:
 
       - name: Prepare Arch Linux build environment
         run: |
-          echo 'Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch' > /etc/pacman.d/mirrorlist
+          cat << 'EOF' > /etc/pacman.d/mirrorlist
+          Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
+          Server = https://mirror.rackspace.com/archlinux/$repo/os/$arch
+          Server = https://mirrors.kernel.org/archlinux/$repo/os/$arch
+          EOF
           sed -i 's/^CheckSpace/#CheckSpace/' /etc/pacman.conf
           pacman-key --init
           pacman-key --populate archlinux
@@ -47,7 +51,8 @@ jobs:
             [ -e "/dev/loop$i" ] || mknod -m 0660 "/dev/loop$i" b 7 "$i" || true
           done
 
-          # 1. Garantizar PyQt6 y polkit para el asistente gráfico e instalador con permisos
+          # 1. Garantizar PyQt6 y polkit con salto de linea seguro
+          printf '\n' >> archiso/packages.x86_64
           grep -qxF 'python-pyqt6' archiso/packages.x86_64 || echo 'python-pyqt6' >> archiso/packages.x86_64
           grep -qxF 'polkit' archiso/packages.x86_64 || echo 'polkit' >> archiso/packages.x86_64
 
@@ -60,13 +65,13 @@ jobs:
             'HOOKS=(base udev microcode modconf kms memdisk archiso archiso_loop_mnt archiso_pxe_common archiso_pxe_nbd archiso_pxe_http archiso_pxe_nfs block filesystems keyboard)' \
             > archiso/airootfs/etc/mkinitcpio.conf
 
-          # 3. Forzar exactamente: initrd /arch/boot/x86_64/initramfs-linux.img
+          # 3. Dejar exactamente: initrd /arch/boot/x86_64/initramfs-linux.img
           find archiso -type f \( -name "*.cfg" -o -name "*.conf" \) -exec \
             sed -i -E 's|[^[:space:]]*(intel|amd)-ucode\.img[[:space:]]*||g' {} +
           find archiso -type f -name "*.conf" -exec \
             sed -i '/^[[:space:]]*initrd[[:space:]]*$/d' {} +
 
-          # 4. Eliminar pantalla de terminal systemd-firstboot y desactivar Liquid Glass/Dock por ahora
+          # 4. Quitar consola inicial systemd-firstboot y desactivar Liquid Glass/Dock por ahora
           mkdir -p archiso/airootfs/etc/systemd/system
           ln -sf /dev/null archiso/airootfs/etc/systemd/system/systemd-firstboot.service
           rm -f archiso/airootfs/etc/xdg/autostart/*dynamic* \
@@ -100,7 +105,7 @@ jobs:
           inactiveForeground=166,158,191
           EOF
 
-          # 6. Nuevo Asistente de Primera Configuración (OOBE estilo tarjeta con tema Lila)
+          # 6. Asistente de Primera Configuracion grafico (estilo tarjeta con tema Lila)
           mkdir -p archiso/airootfs/usr/local/bin
           cat << 'EOF' > archiso/airootfs/usr/local/bin/rxnios-oobe
           #!/usr/bin/env python3
@@ -108,24 +113,19 @@ jobs:
           import sys
           import subprocess
           from PyQt6.QtCore import Qt, QRectF
-          from PyQt6.QtGui import QColor, QPainter, QLinearGradient, QPen, QFont
+          from PyQt6.QtGui import QColor, QPainter, QLinearGradient, QPen
           from PyQt6.QtWidgets import (
               QApplication, QWidget, QHBoxLayout, QVBoxLayout, QLabel,
               QListWidget, QListWidgetItem, QPushButton, QLineEdit,
-              QStackedWidget, QFrame, QMessageBox
+              QStackedWidget, QFrame
           )
 
           DONE_FLAG = os.path.expanduser("~/.config/rxnios-oobe-done")
 
           class LilacArtWidget(QWidget):
-              def __init__(self, mode="globe"):
+              def __init__(self):
                   super().__init__()
-                  self.mode = mode
                   self.setFixedSize(160, 160)
-
-              def set_mode(self, mode):
-                  self.mode = mode
-                  self.update()
 
               def paintEvent(self, event):
                   p = QPainter(self)
@@ -154,7 +154,7 @@ jobs:
           class RxniOOBE(QWidget):
               def __init__(self):
                   super().__init__()
-                  self.setWindowTitle("Configuración inicial de RxniOS")
+                  self.setWindowTitle("Configuracion inicial de RxniOS")
                   self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
                   self.showFullScreen()
 
@@ -261,7 +261,6 @@ jobs:
                   card_layout.setContentsMargins(42, 40, 42, 40)
                   card_layout.setSpacing(36)
 
-                  # Panel Izquierdo
                   left_col = QVBoxLayout()
                   left_col.setAlignment(Qt.AlignmentFlag.AlignCenter)
                   left_col.setSpacing(16)
@@ -277,7 +276,7 @@ jobs:
                   self.left_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
                   self.left_title.setWordWrap(True)
 
-                  self.left_sub = QLabel("Prepara tu idioma, región y preferencias en unos segundos.")
+                  self.left_sub = QLabel("Prepara tu idioma, region y preferencias en unos segundos.")
                   self.left_sub.setObjectName("LeftSub")
                   self.left_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
                   self.left_sub.setWordWrap(True)
@@ -289,7 +288,6 @@ jobs:
                   left_col.addWidget(self.left_sub)
                   left_col.addStretch()
 
-                  # Panel Derecho
                   right_col = QVBoxLayout()
                   right_col.setSpacing(18)
 
@@ -300,14 +298,13 @@ jobs:
                   self.stack = QStackedWidget()
                   right_col.addWidget(self.stack, 1)
 
-                  # Página 0: Idioma
                   self.lang_list = QListWidget()
                   langs = [
-                      ("Español (Latinoamérica)", "es_EC.UTF-8"),
-                      ("Español (España)", "es_ES.UTF-8"),
+                      ("Espanol (Latinoamerica)", "es_EC.UTF-8"),
+                      ("Espanol (Espana)", "es_ES.UTF-8"),
                       ("English (United States)", "en_US.UTF-8"),
-                      ("Português (Brasil)", "pt_BR.UTF-8"),
-                      ("Français (France)", "fr_FR.UTF-8"),
+                      ("Portugues (Brasil)", "pt_BR.UTF-8"),
+                      ("Francais (France)", "fr_FR.UTF-8"),
                   ]
                   for label, code in langs:
                       item = QListWidgetItem(label)
@@ -316,16 +313,15 @@ jobs:
                   self.lang_list.setCurrentRow(0)
                   self.stack.addWidget(self.lang_list)
 
-                  # Página 1: País o región
                   self.region_list = QListWidget()
                   regions = [
                       ("Ecuador", "America/Guayaquil"),
                       ("Colombia", "America/Bogota"),
-                      ("México", "America/Mexico_City"),
-                      ("Perú", "America/Lima"),
+                      ("Mexico", "America/Mexico_City"),
+                      ("Peru", "America/Lima"),
                       ("Argentina", "America/Argentina/Buenos_Aires"),
                       ("Chile", "America/Santiago"),
-                      ("España", "Europe/Madrid"),
+                      ("Espana", "Europe/Madrid"),
                       ("Estados Unidos", "America/New_York"),
                   ]
                   for label, tz in regions:
@@ -335,12 +331,11 @@ jobs:
                   self.region_list.setCurrentRow(0)
                   self.stack.addWidget(self.region_list)
 
-                  # Página 2: Teclado
                   self.kb_list = QListWidget()
                   keyboards = [
-                      ("Español (Latinoamérica)", "latam"),
-                      ("Español (España)", "es"),
-                      ("Inglés (Estados Unidos)", "us"),
+                      ("Espanol (Latinoamerica)", "latam"),
+                      ("Espanol (Espana)", "es"),
+                      ("Ingles (Estados Unidos)", "us"),
                   ]
                   for label, layout in keyboards:
                       item = QListWidgetItem(label)
@@ -349,7 +344,6 @@ jobs:
                   self.kb_list.setCurrentRow(0)
                   self.stack.addWidget(self.kb_list)
 
-                  # Página 3: Cuenta y modo de inicio
                   account_page = QWidget()
                   acc_layout = QVBoxLayout(account_page)
                   acc_layout.setContentsMargins(0, 6, 0, 6)
@@ -363,11 +357,11 @@ jobs:
                   lbl_host.setStyleSheet("color: #DDD6FE; font-size: 13px; font-weight: 600;")
                   self.input_host = QLineEdit("rxnios-pc")
 
-                  lbl_pass = QLabel("Contraseña (opcional en modo prueba)")
+                  lbl_pass = QLabel("Contrasena (opcional en modo prueba)")
                   lbl_pass.setStyleSheet("color: #DDD6FE; font-size: 13px; font-weight: 600;")
                   self.input_pass = QLineEdit()
                   self.input_pass.setEchoMode(QLineEdit.EchoMode.Password)
-                  self.input_pass.setPlaceholderText("Escribe una contraseña...")
+                  self.input_pass.setPlaceholderText("Escribe una contrasena...")
 
                   acc_layout.addWidget(lbl_user)
                   acc_layout.addWidget(self.input_user)
@@ -378,9 +372,8 @@ jobs:
                   acc_layout.addStretch()
                   self.stack.addWidget(account_page)
 
-                  # Barra inferior de botones
                   btn_bar = QHBoxLayout()
-                  self.back_btn = QPushButton("Atrás")
+                  self.back_btn = QPushButton("Atras")
                   self.back_btn.setObjectName("SecondaryBtn")
                   self.back_btn.setVisible(False)
                   self.back_btn.clicked.connect(self.go_back)
@@ -409,9 +402,9 @@ jobs:
                   self.install_btn.setVisible(idx == 3)
 
                   meta = [
-                      ("Paso 1 de 4 · Idioma", "Bienvenido a RxniOS", "Elige el idioma principal con el que deseas usar el sistema.", "¿Cuál es tu idioma preferido?", "Siguiente"),
-                      ("Paso 2 de 4 · Región", "Tu país o región", "Ajustaremos la zona horaria y el formato regional automáticamente.", "¿Es este el país o la región adecuados?", "Sí, continuar"),
-                      ("Paso 3 de 4 · Teclado", "Distribución de teclado", "Selecciona cómo están organizadas las teclas de tu equipo.", "¿Qué distribución de teclado usas?", "Siguiente"),
+                      ("Paso 1 de 4 · Idioma", "Bienvenido a RxniOS", "Elige el idioma principal con el que deseas usar el sistema.", "Cual es tu idioma preferido?", "Siguiente"),
+                      ("Paso 2 de 4 · Region", "Tu pais o region", "Ajustaremos la zona horaria y el formato regional automaticamente.", "Es este el pais o la region adecuados?", "Si, continuar"),
+                      ("Paso 3 de 4 · Teclado", "Distribucion de teclado", "Selecciona como estan organizadas las teclas de tu equipo.", "Que distribucion de teclado usas?", "Siguiente"),
                       ("Paso 4 de 4 · Listo", "Todo preparado", "Puedes entrar directamente al escritorio o instalar RxniOS en el disco.", "Configura tu equipo", "Entrar al escritorio"),
                   ]
                   badge, ltitle, lsub, rhead, ntext = meta[idx]
@@ -459,11 +452,11 @@ jobs:
           EOF
           chmod +x archiso/airootfs/usr/local/bin/rxnios-oobe
 
-          # 7. Autostart del OOBE y lanzador del instalador con permisos root (corrige Errno 13)
+          # 7. Autostart del OOBE y lanzador del instalador con permisos root
           cat << 'EOF' > archiso/airootfs/etc/skel/.config/autostart/rxnios-oobe.desktop
           [Desktop Entry]
           Type=Application
-          Name=Configuración inicial de RxniOS
+          Name=Configuracion inicial de RxniOS
           Exec=/usr/local/bin/rxnios-oobe
           OnlyShowIn=KDE;
           X-KDE-autostart-phase=1
@@ -481,7 +474,6 @@ jobs:
           EOF
           chmod +x archiso/airootfs/etc/skel/Desktop/Instalar-RxniOS.desktop
 
-          # Copiar configuración y tema Lila a cualquier usuario ya existente en airootfs/home
           for udir in archiso/airootfs/home/*; do
             if [ -d "$udir" ]; then
               mkdir -p "$udir/.config/autostart" "$udir/Desktop"
@@ -496,6 +488,7 @@ jobs:
           chmod +x archiso/profiledef.sh
           chmod +x archiso/airootfs/usr/local/bin/* 2>/dev/null || true
           mkdir -p archiso/airootfs/etc/sudoers.d
+          echo '%wheel ALL=(ALL:ALL) NOPASSWD: ALL' > archiso/airootfs/etc/sudoers.d/99-rxnios-nopasswd
           chmod 750 archiso/airootfs/etc/sudoers.d
           chmod 440 archiso/airootfs/etc/sudoers.d/* 2>/dev/null || true
 
@@ -541,10 +534,10 @@ jobs:
           tag_name: v1.0
           name: RxniOS v1.0 (Lila Edition)
           body: |
-            ## RxniOS v1.0 — Edición Lila
+            ## RxniOS v1.0 — Edicion Lila
             - **Arranque:** Directo con `initrd /arch/boot/x86_64/initramfs-linux.img`
-            - **Primera configuración:** Asistente gráfico estilo tarjeta para idioma, región, teclado y usuario
-            - **Diseño:** Tema principal Lila (`#9D7BFF`) limpio sobre KDE Plasma 6 Wayland
+            - **Primera configuracion:** Asistente grafico estilo tarjeta para idioma, region, teclado y usuario
+            - **Diseno:** Tema principal Lila (`#9D7BFF`) limpio sobre KDE Plasma 6 Wayland
           files: release_files/*
           draft: false
           prerelease: false
