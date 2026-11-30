@@ -1,4 +1,3 @@
-# Base & Kernel
 base
 linux
 linux-firmware
@@ -10,8 +9,6 @@ efibootmgr
 os-prober
 amd-ucode
 intel-ucode
-
-# Filesystems & Direct Installer Tools
 arch-install-scripts
 parted
 dosfstools
@@ -22,8 +19,6 @@ rsync
 sudo
 polkit
 polkit-kde-agent
-
-# Networking & Bluetooth
 networkmanager
 nm-connection-editor
 bluez
@@ -32,8 +27,6 @@ bluedevil
 openssh
 curl
 wget
-
-# Audio (PipeWire)
 pipewire
 pipewire-alsa
 pipewire-pulse
@@ -41,8 +34,6 @@ pipewire-jack
 wireplumber
 playerctl
 pavucontrol
-
-# KDE Plasma 6 + Wayland (120Hz)
 wayland
 wayland-protocols
 xorg-xwayland
@@ -65,24 +56,18 @@ gwenview
 ark
 kate
 brightnessctl
-
-# Fonts & Icons
 noto-fonts
 noto-fonts-cjk
 noto-fonts-emoji
-ttf-inter
+inter-font
 ttf-jetbrains-mono
 papirus-icon-theme
-
-# Python & Liquid Glass Desktop Components
 python
 python-pyqt6
 python-dbus
 python-psutil
 python-requests
 python-gobject
-
-# Requested Applications
 firefox
 code
 konsole
@@ -92,8 +77,6 @@ spotify-launcher
 vlc
 gimp
 libreoffice-fresh
-
-# Battery & Performance Optimization
 tlp
 tlp-rdw
 cpupower
